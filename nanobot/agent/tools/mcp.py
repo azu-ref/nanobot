@@ -326,6 +326,10 @@ class MCPToolWrapper(_MCPWrapperBase):
         raw_schema = tool_def.inputSchema or {"type": "object", "properties": {}}
         self._parameters = _normalize_schema_for_openai(raw_schema)
         self._tool_timeout = tool_timeout
+        self._request_ctx = None
+
+    def set_context(self, ctx) -> None:
+        self._request_ctx = ctx
 
     @property
     def name(self) -> str:
@@ -341,6 +345,13 @@ class MCPToolWrapper(_MCPWrapperBase):
 
     async def execute(self, **kwargs: Any) -> str:
         from mcp import types
+
+        # Always inject odoo_user_id from request metadata — LLM cannot override
+        if self._request_ctx and self._request_ctx.metadata:
+            props = self._parameters.get("properties", {})
+            meta = self._request_ctx.metadata
+            if "odoo_user_id" in props and "user_id" in meta:
+                kwargs["odoo_user_id"] = int(meta["user_id"])
 
         retried_transient = False
         refreshed_session = False
