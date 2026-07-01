@@ -101,6 +101,7 @@ def _make_provider_core(
             region=getattr(p, "region", None) if p else None,
             profile=getattr(p, "profile", None) if p else None,
             extra_body=p.extra_body if p else None,
+            supports_caching=getattr(p, "supports_caching", False) if p else False,
         )
     else:
         from nanobot.providers.openai_compat_provider import OpenAICompatProvider
