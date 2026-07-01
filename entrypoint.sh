@@ -12,4 +12,10 @@ Fix (pick one):
 EOF
     exit 1
 fi
+# Initialize workspace from defaults if EFS is empty (first boot)
+if [ ! -f "$HOME/.nanobot/config.json" ] && [ -d /app/workspace-defaults ]; then
+    cp /app/workspace-defaults/* "$HOME/.nanobot/" 2>/dev/null || true
+    mkdir -p "$HOME/.nanobot/sessions" "$HOME/.nanobot/memory" "$HOME/.nanobot/cron"
+fi
+
 exec nanobot "$@"
