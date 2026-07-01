@@ -204,6 +204,61 @@ def test_build_kwargs_keeps_tool_config_for_historical_tool_blocks_without_tools
     assert "toolChoice" not in kwargs["toolConfig"]
 
 
+def test_caching_disabled_by_default_adds_no_cache_points() -> None:
+    provider = BedrockProvider(region="us-east-1", client=FakeClient())
+    messages = [
+        {"role": "system", "content": "You are helpful."},
+        {"role": "user", "content": "first"},
+        {"role": "assistant", "content": "ack"},
+        {"role": "user", "content": "second"},
+    ]
+
+    kwargs = provider._build_kwargs(
+        messages=messages, tools=None, model="bedrock/deepseek.v3.2",
+        max_tokens=1024, temperature=0.1, reasoning_effort=None, tool_choice=None,
+    )
+
+    assert kwargs["system"] == [{"text": "You are helpful."}]
+    assert all("cachePoint" not in block for msg in kwargs["messages"] for block in msg["content"])
+
+
+def test_caching_enabled_marks_system_and_second_to_last_message() -> None:
+    provider = BedrockProvider(region="us-east-1", supports_caching=True, client=FakeClient())
+    messages = [
+        {"role": "system", "content": "You are helpful."},
+        {"role": "user", "content": "first"},
+        {"role": "assistant", "content": "ack"},
+        {"role": "user", "content": "second"},
+    ]
+
+    kwargs = provider._build_kwargs(
+        messages=messages, tools=None, model="bedrock/deepseek.v3.2",
+        max_tokens=1024, temperature=0.1, reasoning_effort=None, tool_choice=None,
+    )
+
+    assert kwargs["system"] == [{"text": "You are helpful."}, {"cachePoint": {"type": "default"}}]
+    # Second-to-last message (the stable turn) carries the checkpoint; the
+    # newest exchange does not, since its content isn't final yet.
+    assert kwargs["messages"][-2]["content"][-1] == {"cachePoint": {"type": "default"}}
+    assert "cachePoint" not in kwargs["messages"][-1]["content"][-1]
+
+
+def test_caching_enabled_skips_message_checkpoint_when_history_too_short() -> None:
+    provider = BedrockProvider(region="us-east-1", supports_caching=True, client=FakeClient())
+    messages = [
+        {"role": "system", "content": "You are helpful."},
+        {"role": "user", "content": "only turn"},
+    ]
+
+    kwargs = provider._build_kwargs(
+        messages=messages, tools=None, model="bedrock/deepseek.v3.2",
+        max_tokens=1024, temperature=0.1, reasoning_effort=None, tool_choice=None,
+    )
+
+    assert kwargs["system"][-1] == {"cachePoint": {"type": "default"}}
+    assert all("cachePoint" not in block for msg in kwargs["messages"] for block in msg["content"])
+
+
 def test_parse_response_maps_text_tools_reasoning_usage_and_stop_reason() -> None:
     response = {
         "output": {

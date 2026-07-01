@@ -24,6 +24,7 @@ _TEXT_BLOCK_TYPES = {"text", "input_text", "output_text"}
 _TEMPERATURE_UNSUPPORTED_MODEL_TOKENS = ("claude-opus-4-7",)
 _ADAPTIVE_THINKING_ONLY_MODEL_TOKENS = ("claude-opus-4-7",)
 _NOOP_TOOL_NAME = "nanobot_noop"
+_CACHE_POINT: dict[str, Any] = {"cachePoint": {"type": "default"}}
 
 
 def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
@@ -55,12 +56,14 @@ class BedrockProvider(LLMProvider):
         region: str | None = None,
         profile: str | None = None,
         extra_body: dict[str, Any] | None = None,
+        supports_caching: bool = False,
         client: Any | None = None,
     ):
         super().__init__(api_key, api_base)
         self.default_model = default_model
         self.region = region or os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION")
         self.profile = profile
+        self.supports_caching = supports_caching
         self._extra_body = extra_body or {}
         self._client = client if client is not None else self._make_client()
 
@@ -373,6 +376,33 @@ class BedrockProvider(LLMProvider):
             thinking["effort"] = effort
         return thinking
 
+    @staticmethod
+    def _apply_cache_points(
+        system: list[dict[str, Any]],
+        messages: list[dict[str, Any]],
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Mark the system prompt and the last stable turn as cache checkpoints.
+
+        Bedrock Converse bills tokens up to a checkpoint at cache-read rates
+        on a hit. SOUL.md + tool schemas are the bulk of every request and
+        repeat verbatim turn to turn, so checkpointing the end of `system`
+        covers that prefix. The second-to-last message (not the last) gets
+        the other checkpoint, since the newest user turn and reply aren't
+        stable yet when this request is built.
+        """
+        if system:
+            system = [*system, _CACHE_POINT]
+
+        new_messages = list(messages)
+        if len(new_messages) >= 3:
+            idx = len(new_messages) - 2
+            msg = new_messages[idx]
+            content = msg.get("content")
+            if isinstance(content, list) and content:
+                new_messages[idx] = {**msg, "content": [*content, _CACHE_POINT]}
+
+        return system, new_messages
+
     def _build_kwargs(
         self,
         messages: list[dict[str, Any]],
@@ -387,6 +417,8 @@ class BedrockProvider(LLMProvider):
         system, bedrock_messages = self._convert_messages(self._sanitize_empty_content(messages))
         if not bedrock_messages:
             bedrock_messages = [{"role": "user", "content": [{"text": "(empty)"}]}]
+        if self.supports_caching:
+            system, bedrock_messages = self._apply_cache_points(system, bedrock_messages)
 
         kwargs: dict[str, Any] = {
             "modelId": model_id,

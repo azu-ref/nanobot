@@ -186,6 +186,7 @@ class BedrockProviderConfig(ProviderConfig):
 
     region: str | None = None  # AWS region, falls back to AWS_REGION/AWS_DEFAULT_REGION/profile
     profile: str | None = None  # Optional AWS shared config profile
+    supports_caching: bool = False  # Send Converse cachePoint checkpoints — opt-in, not every model on Bedrock supports it
 
 
 class ProvidersConfig(Base):
