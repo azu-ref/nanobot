@@ -25,6 +25,11 @@ _TEMPERATURE_UNSUPPORTED_MODEL_TOKENS = ("claude-opus-4-7",)
 _ADAPTIVE_THINKING_ONLY_MODEL_TOKENS = ("claude-opus-4-7",)
 _NOOP_TOOL_NAME = "nanobot_noop"
 _CACHE_POINT: dict[str, Any] = {"cachePoint": {"type": "default"}}
+# DeepSeek V3.2 on Bedrock leaks its internal tool-call marker (fullwidth
+# pipes, e.g. "<｜DSML｜function_calls") into the text block preceding a
+# valid toolUse block. Converse parses the toolUse itself fine — only the
+# leaked marker text needs stripping before it reaches the user.
+_INTERNAL_MARKUP_RE = re.compile(r"<｜.*", re.DOTALL)
 
 
 def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
@@ -42,6 +47,10 @@ def _next_or_none(iterator: Iterator[dict[str, Any]]) -> dict[str, Any] | None:
         return next(iterator)
     except StopIteration:
         return None
+
+
+def _strip_internal_markup(text: str) -> str:
+    return _INTERNAL_MARKUP_RE.sub("", text).rstrip()
 
 
 class BedrockProvider(LLMProvider):
@@ -534,7 +543,7 @@ class BedrockProvider(LLMProvider):
                 thinking_blocks.append(thinking)
 
         return LLMResponse(
-            content="".join(content_parts) or None,
+            content=_strip_internal_markup("".join(content_parts)) or None,
             tool_calls=tool_calls,
             finish_reason=cls._finish_reason(response.get("stopReason")),
             usage=cls._usage(response.get("usage")),
@@ -653,7 +662,7 @@ class BedrockProvider(LLMProvider):
                 arguments=args,
             ))
         return LLMResponse(
-            content="".join(content_parts) or None,
+            content=_strip_internal_markup("".join(content_parts)) or None,
             tool_calls=tool_calls,
             finish_reason=cls._finish_reason(state.get("stop_reason")),
             usage=cls._usage(state.get("usage")),

@@ -259,6 +259,29 @@ def test_caching_enabled_skips_message_checkpoint_when_history_too_short() -> No
     assert all("cachePoint" not in block for msg in kwargs["messages"] for block in msg["content"])
 
 
+def test_parse_response_strips_deepseek_internal_markup_token() -> None:
+    """DeepSeek V3.2 on Bedrock leaks its internal `<｜DSML｜...` tool-call
+    marker into the text block preceding a valid toolUse block. Converse
+    parses the toolUse correctly — only the leaked text needs cleanup."""
+    response = {
+        "output": {
+            "message": {
+                "content": [
+                    {"text": "Voy a buscar el contacto.\n\n<｜DSML｜function_calls"},
+                    {"toolUse": {"toolUseId": "t1", "name": "odoo_search", "input": {"model": "res.partner"}}},
+                ],
+            }
+        },
+        "stopReason": "tool_use",
+    }
+
+    result = BedrockProvider._parse_response(response)
+
+    assert result.content == "Voy a buscar el contacto."
+    assert "DSML" not in (result.content or "")
+    assert result.tool_calls[0].name == "odoo_search"
+
+
 def test_parse_response_maps_text_tools_reasoning_usage_and_stop_reason() -> None:
     response = {
         "output": {
