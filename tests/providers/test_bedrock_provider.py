@@ -259,6 +259,35 @@ def test_caching_enabled_skips_message_checkpoint_when_history_too_short() -> No
     assert all("cachePoint" not in block for msg in kwargs["messages"] for block in msg["content"])
 
 
+def test_caching_skips_message_checkpoint_on_tool_blocks() -> None:
+    """Nova rejects a cachePoint appended after a toolUse/toolResult block.
+    Tool-bearing turns must skip the message checkpoint (system still caches)."""
+    provider = BedrockProvider(region="us-east-1", supports_caching=True, client=FakeClient())
+    messages = [
+        {"role": "system", "content": "You are helpful."},
+        {"role": "user", "content": "crea un contacto"},
+        {"role": "assistant", "content": "",
+         "tool_calls": [{"id": "t1", "type": "function",
+                         "function": {"name": "odoo_create", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "t1", "content": "ok"},
+        {"role": "user", "content": "sí, confirma"},
+    ]
+
+    kwargs = provider._build_kwargs(
+        messages=messages, tools=None, model="bedrock/us.amazon.nova-2-lite-v1:0",
+        max_tokens=1024, temperature=0.1, reasoning_effort=None, tool_choice=None,
+    )
+
+    # system still cached; no message carries a cachePoint, because the only
+    # checkpoint-eligible message (2nd-to-last) is a tool turn → skipped.
+    assert kwargs["system"][-1] == {"cachePoint": {"type": "default"}}
+    assert all(
+        "cachePoint" not in block
+        for msg in kwargs["messages"]
+        for block in msg["content"]
+    )
+
+
 def test_parse_response_strips_deepseek_internal_markup_token() -> None:
     """DeepSeek V3.2 on Bedrock leaks its internal `<｜DSML｜...` tool-call
     marker into the text block preceding a valid toolUse block. Converse

@@ -393,11 +393,14 @@ class BedrockProvider(LLMProvider):
         """Mark the system prompt and the last stable turn as cache checkpoints.
 
         Bedrock Converse bills tokens up to a checkpoint at cache-read rates
-        on a hit. SOUL.md + tool schemas are the bulk of every request and
-        repeat verbatim turn to turn, so checkpointing the end of `system`
-        covers that prefix. The second-to-last message (not the last) gets
-        the other checkpoint, since the newest user turn and reply aren't
-        stable yet when this request is built.
+        on a hit. SOUL.md is the bulk of every request and repeats verbatim
+        turn to turn, so checkpointing the end of `system` covers that prefix.
+
+        The second-to-last message (not the last) can carry the other
+        checkpoint, BUT only when its content is plain text: Nova rejects a
+        cachePoint appended after a toolUse/toolResult block ("Malformed
+        input request: extraneous key [cachePoint]"). Tool-bearing turns
+        skip the message checkpoint; the system checkpoint still applies.
         """
         if system:
             system = [*system, _CACHE_POINT]
@@ -407,7 +410,11 @@ class BedrockProvider(LLMProvider):
             idx = len(new_messages) - 2
             msg = new_messages[idx]
             content = msg.get("content")
-            if isinstance(content, list) and content:
+            if (
+                isinstance(content, list)
+                and content
+                and all(isinstance(b, dict) and "text" in b for b in content)
+            ):
                 new_messages[idx] = {**msg, "content": [*content, _CACHE_POINT]}
 
         return system, new_messages
